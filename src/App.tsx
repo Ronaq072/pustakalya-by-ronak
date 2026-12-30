@@ -2,11 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { ArtModal } from './components/ArtModal.tsx';
 import { BookReader } from './components/BookReader.tsx';
+import { FossilModal } from './components/FossilModal.tsx';
 import { SculptureModal } from './components/SculptureModal.tsx';
+import { SpaceModal } from './components/SpaceModal.tsx';
 import { ART_GALLERY_WORKS, type ArtworkRecord } from './data/artGallery.ts';
+import { FOSSILS_CATALOG, type FossilRecord } from './data/fossils.ts';
 import { INDIAN_AND_WORLD_BOOKS } from './data/indianBooks.ts';
 import { FEATURED_LECTERNS, WINGS } from './data/libraryWings.ts';
 import { SCULPTURES_CATALOG, type SculptureRecord } from './data/sculptures.ts';
+import { ALL_SPACE_RECORDS, type SpaceExhibitRecord } from './data/space.ts';
 import { LibraryViewport } from './three/LibraryViewport.tsx';
 import { SpatialAudioEngine } from './three/spatialAudio.ts';
 import type { FloorZone } from './three/wingBuilders.ts';
@@ -45,6 +49,8 @@ export default function App() {
   const [floorZone, setFloorZone] = useState<FloorZone>('ground');
   const [activeArtwork, setActiveArtwork] = useState<ArtworkRecord | null>(null);
   const [activeSculpture, setActiveSculpture] = useState<SculptureRecord | null>(null);
+  const [activeFossil, setActiveFossil] = useState<FossilRecord | null>(null);
+  const [activeSpace, setActiveSpace] = useState<SpaceExhibitRecord | null>(null);
   const [readingBook, setReadingBook] = useState<BookRecord | null>(null);
   const [readingStartPage, setReadingStartPage] = useState(1);
 
@@ -112,6 +118,22 @@ export default function App() {
         const found = SCULPTURES_CATALOG.find((s) => s.id === target.sculptureId);
         if (found) {
           setActiveSculpture(found);
+          audioRef.current?.playPageTurn();
+        }
+        return;
+      }
+      if (target.type === 'fossil' && target.fossilId) {
+        const found = FOSSILS_CATALOG.find((f) => f.id === target.fossilId);
+        if (found) {
+          setActiveFossil(found);
+          audioRef.current?.playPageTurn();
+        }
+        return;
+      }
+      if (target.type === 'space' && target.spaceId) {
+        const found = ALL_SPACE_RECORDS.find((s) => s.id === target.spaceId);
+        if (found) {
+          setActiveSpace(found);
           audioRef.current?.playPageTurn();
         }
         return;
@@ -193,7 +215,9 @@ export default function App() {
   const wing = WINGS.rotunda;
   const inGallery = floorZone === 'gallery' || floorZone === 'corridor';
   const inSculpture = floorZone === 'sculpture_hall' || floorZone === 'sculpture_corridor';
-  const overlayOpen = Boolean(readingBook || activeArtwork || activeSculpture);
+  const inFossil = floorZone === 'fossil_hall' || floorZone === 'fossil_corridor';
+  const inSpace = floorZone === 'space_hall' || floorZone === 'space_corridor';
+  const overlayOpen = Boolean(readingBook || activeArtwork || activeSculpture || activeFossil || activeSpace);
   const isCurrentBookmarked = readingBook
     ? bookmarks.some((b) => b.book.id === readingBook.id)
     : false;
@@ -246,21 +270,33 @@ export default function App() {
       {entered && !overlayOpen && (
         <div className="fixed top-5 left-6 z-10 pointer-events-none select-none">
           <div className="font-display text-[11px] tracking-[0.26em] text-[#e8be66]">
-            {inSculpture
-              ? 'SCULPTURE & HERITAGE · BY RONAK'
-              : inGallery
-                ? 'ART GALLERY · BY RONAK'
-                : 'PUSTAKALYA · BY RONAK'}
+            {inSpace
+              ? 'SPACE & COSMOS · BY RONAK'
+              : inFossil
+                ? 'FOSSIL GALLERY · BY RONAK'
+                : inSculpture
+                  ? 'SCULPTURE & HERITAGE · BY RONAK'
+                  : inGallery
+                    ? 'ART GALLERY · BY RONAK'
+                    : 'PUSTAKALYA · BY RONAK'}
           </div>
           <div className="font-display text-2xl font-medium tracking-wide text-[#fbf1de] leading-tight mt-0.5">
-            {inSculpture
-              ? 'Heritage Museum Wing'
-              : inGallery
-                ? 'Vintage Modern Museum'
-                : wing.name}
+            {inSpace
+              ? 'Cosmic Observatory'
+              : inFossil
+                ? 'Natural History Museum'
+                : inSculpture
+                  ? 'Heritage Museum Wing'
+                  : inGallery
+                    ? 'Vintage Modern Museum'
+                    : wing.name}
           </div>
           <div className="text-[11px] text-[#d5c3a8] mt-1 flex items-center gap-2">
-            {inSculpture ? (
+            {inSpace ? (
+              <span className="text-[#9bc8ff]">Solar System, Rockets & Station</span>
+            ) : inFossil ? (
+              <span className="text-[#b8d4d6]">T-Rex & 9 Animal Skeletons</span>
+            ) : inSculpture ? (
               <span className="text-[#dec49f]">15 Indian & World Masterpieces</span>
             ) : inGallery ? (
               <span className="text-[#d9c3a2]">World & Indian Masterpieces</span>
@@ -312,7 +348,11 @@ export default function App() {
             </div>
           </div>
 
-          {hoverTarget && hoverTarget.type !== 'artwork' && hoverTarget.type !== 'sculpture' && (
+          {hoverTarget &&
+            hoverTarget.type !== 'artwork' &&
+            hoverTarget.type !== 'sculpture' &&
+            hoverTarget.type !== 'fossil' &&
+            hoverTarget.type !== 'space' && (
             <div className="fixed top-[calc(50%+30px)] left-1/2 -translate-x-1/2 z-10 pointer-events-none px-5 py-3 bg-[#1a0e08]/95 border border-[#e0a94d]/60 text-center max-w-sm shadow-2xl">
               <div className="flex items-center justify-center gap-2 text-[10px] tracking-[0.18em] uppercase mb-1">
                 {hoverTarget.language && (
@@ -358,6 +398,10 @@ export default function App() {
       <ArtModal artwork={activeArtwork} onClose={() => setActiveArtwork(null)} />
 
       <SculptureModal sculpture={activeSculpture} onClose={() => setActiveSculpture(null)} />
+
+      <FossilModal fossil={activeFossil} onClose={() => setActiveFossil(null)} />
+
+      <SpaceModal item={activeSpace} onClose={() => setActiveSpace(null)} />
 
       <BookReader
         book={readingBook}

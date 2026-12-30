@@ -701,6 +701,51 @@ async function startServer(): Promise<void> {
   if (fs.existsSync(artDir)) {
     app.use('/art', express.static(artDir, { maxAge: '1d', immutable: false }));
   }
+  const modelsDir = path.resolve(__dirname, 'public', 'models');
+  if (fs.existsSync(modelsDir)) {
+    app.use(
+      '/models',
+      express.static(modelsDir, {
+        maxAge: '1d',
+        immutable: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.glb')) {
+            res.setHeader('Content-Type', 'model/gltf-binary');
+          }
+        },
+      })
+    );
+  }
+  const fossilsDir = path.resolve(__dirname, 'public', 'fossils');
+  if (fs.existsSync(fossilsDir)) {
+    app.use(
+      '/fossils',
+      express.static(fossilsDir, {
+        maxAge: '1d',
+        immutable: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.glb')) {
+            res.setHeader('Content-Type', 'model/gltf-binary');
+          }
+        },
+      })
+    );
+  }
+  const spaceDir = path.resolve(__dirname, 'public', 'space');
+  if (fs.existsSync(spaceDir)) {
+    app.use(
+      '/space',
+      express.static(spaceDir, {
+        maxAge: '1d',
+        immutable: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.glb')) {
+            res.setHeader('Content-Type', 'model/gltf-binary');
+          }
+        },
+      })
+    );
+  }
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

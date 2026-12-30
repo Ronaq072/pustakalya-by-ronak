@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Calendar, Compass, Landmark, Layers, MapPin, Ruler, X } from 'lucide-react';
 import type { SculptureRecord } from '../data/sculptures.ts';
-import { buildSculptureModel, createSculptureMaterials } from '../three/sculptureModels.ts';
+import { loadNormalizedGlb } from '../three/realSculptureLoader.ts';
 
 interface SculptureModalProps {
   sculpture: SculptureRecord | null;
@@ -12,10 +12,12 @@ interface SculptureModalProps {
 
 function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
+    setLoading(true);
 
     const isSoftwareGl = (() => {
       try {
@@ -39,12 +41,13 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
         powerPreference: 'default',
       });
     } catch {
+      setLoading(false);
       return;
     }
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.15;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(renderer.domElement);
@@ -57,42 +60,47 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
     scene.environment = envTarget.texture;
     pmrem.dispose();
 
-    const disposables: { dispose: () => void }[] = [];
-    const { mats, disposables: matDisps } = createSculptureMaterials(
-      renderer.capabilities.getMaxAnisotropy()
-    );
-    disposables.push(...matDisps);
-
-    // Subtle dark pedestal disk grounding the sculpture
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 1.05, 0.14, 32),
-      new THREE.MeshStandardMaterial({ color: 0x2c1b14, roughness: 0.78, metalness: 0.12 })
-    );
+    const baseGeo = new THREE.CylinderGeometry(0.95, 1.05, 0.14, 32);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x2c1b14, roughness: 0.78, metalness: 0.12 });
+    const base = new THREE.Mesh(baseGeo, baseMat);
     base.position.y = -0.07;
     scene.add(base);
-    const brassRing = new THREE.Mesh(new THREE.TorusGeometry(0.96, 0.024, 8, 40), mats.brassAccent);
+
+    const ringGeo = new THREE.TorusGeometry(0.96, 0.024, 8, 40);
+    const ringMat = new THREE.MeshPhysicalMaterial({
+      color: 0xdfae57,
+      metalness: 0.92,
+      roughness: 0.24,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.22,
+    });
+    const brassRing = new THREE.Mesh(ringGeo, ringMat);
     brassRing.rotation.x = Math.PI / 2;
     brassRing.position.y = 0.0;
     scene.add(brassRing);
 
     const pivot = new THREE.Group();
-    const model = buildSculptureModel(
-      sculpture.id,
-      mats,
-      disposables,
-      renderer.capabilities.getMaxAnisotropy()
-    );
-    pivot.add(model);
     scene.add(pivot);
 
-    // Auto-frame camera tightly around sculpture bounding box
-    const box = new THREE.Box3().setFromObject(model);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    box.getSize(size);
-    box.getCenter(center);
-    const maxDim = Math.max(size.x, size.y, size.z, 0.9);
-    const fitDist = maxDim * 1.95;
+    const center = new THREE.Vector3(0, 0.7, 0);
+    let fitDist = 3.1;
+
+    let cancelled = false;
+    loadNormalizedGlb(sculpture.modelUrl, 1.5, renderer.capabilities.getMaxAnisotropy(), false)
+      .then((model) => {
+        if (cancelled) return;
+        pivot.add(model);
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        const maxDim = Math.max(size.x, size.y, size.z, 0.9);
+        fitDist = maxDim * 1.92;
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
 
     const camera = new THREE.PerspectiveCamera(
       40,
@@ -101,17 +109,16 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
       40
     );
 
-    scene.add(new THREE.HemisphereLight(0xffe7c4, 0x3b2016, 1.1));
-    const key = new THREE.DirectionalLight(0xffdfb0, 2.2);
+    scene.add(new THREE.HemisphereLight(0xffe7c4, 0x3b2016, 1.25));
+    const key = new THREE.DirectionalLight(0xffdfb0, 2.35);
     key.position.set(3.2, 4.5, 4.0);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x9cb8d9, 0.9);
+    const rim = new THREE.DirectionalLight(0xa3bfd9, 1.0);
     rim.position.set(-3.5, 2.5, -3.5);
     scene.add(rim);
 
-    // Drag-to-orbit state (smooth auto-spin pauses gently while dragging)
     let yaw = 0.35;
-    let pitch = 0.24;
+    let pitch = 0.22;
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
@@ -177,12 +184,12 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (!dragging) yaw += dt * 0.45;
+      if (!dragging) yaw += dt * 0.42;
 
       const cp = Math.cos(pitch);
       camera.position.set(
         center.x + Math.sin(yaw) * cp * fitDist,
-        center.y + Math.sin(pitch) * fitDist + 0.12,
+        center.y + Math.sin(pitch) * fitDist + 0.1,
         center.z + Math.cos(yaw) * cp * fitDist
       );
       camera.lookAt(center.x, center.y, center.z);
@@ -194,6 +201,7 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
     tick();
 
     return () => {
+      cancelled = true;
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
@@ -201,7 +209,10 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('resize', onResize);
-      disposables.forEach((d) => d.dispose());
+      baseGeo.dispose();
+      baseMat.dispose();
+      ringGeo.dispose();
+      ringMat.dispose();
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -213,6 +224,11 @@ function SculpturePreview3D({ sculpture }: { sculpture: SculptureRecord }) {
   return (
     <div className="relative w-full h-[320px] sm:h-[420px] bg-[#160e0b] border border-[#d6ad5d]/30 overflow-hidden cursor-grab active:cursor-grabbing">
       <div ref={hostRef} className="w-full h-full" />
+      {loading && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-xs tracking-[0.2em] uppercase text-[#e0b362]/85">
+          Loading real 3D model…
+        </div>
+      )}
       <div className="absolute bottom-2.5 inset-x-0 text-center pointer-events-none text-[10px] tracking-[0.2em] uppercase text-[#c7b296]/80">
         Drag to rotate 360°
       </div>

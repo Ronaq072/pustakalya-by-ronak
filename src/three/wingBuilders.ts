@@ -20,7 +20,9 @@ import {
 } from './proceduralTextures.ts';
 
 import { buildArtGalleryExtension } from './artGalleryBuilder.ts';
+import { buildFossilGalleryExtension } from './fossilGalleryBuilder.ts';
 import { buildSculptureGalleryExtension } from './sculptureGalleryBuilder.ts';
+import { buildSpaceGalleryExtension } from './spaceGalleryBuilder.ts';
 
 export interface ColliderBox {
   minX: number;
@@ -55,7 +57,11 @@ export type FloorZone =
   | 'corridor'
   | 'gallery'
   | 'sculpture_corridor'
-  | 'sculpture_hall';
+  | 'sculpture_hall'
+  | 'fossil_corridor'
+  | 'fossil_hall'
+  | 'space_corridor'
+  | 'space_hall';
 
 export interface PlayerMoveResult {
   x: number;
@@ -1336,7 +1342,7 @@ export function buildGrandRotunda(
   group.add(nsRunner);
   carpetBoxes.push({ minX: -1.2, maxX: 1.2, minZ: -11.3, maxZ: 11.7 });
 
-  // Outer drum wall with displacement map & AO — ground floor open North (theta=PI) for Art Gallery & East (theta=PI/2) for Sculpture Wing
+  // Outer drum wall with displacement map & AO — ground floor open at all 4 cardinal galleries (N, E, W, S)
   const wallArcA = new THREE.CylinderGeometry(
     16.0,
     16.0,
@@ -1354,14 +1360,40 @@ export function buildGrandRotunda(
     16.0,
     16.0,
     11.2,
-    40,
+    16,
     8,
     true,
     Math.PI + 0.145,
-    Math.PI * 1.5 - 0.29
+    Math.PI / 2 - 0.29
   );
   ensureUV2(wallArcB);
   group.add(new THREE.Mesh(wallArcB, stoneMat).translateY(5.6));
+
+  const wallArcC = new THREE.CylinderGeometry(
+    16.0,
+    16.0,
+    11.2,
+    16,
+    8,
+    true,
+    Math.PI * 1.5 + 0.145,
+    Math.PI / 2 - 0.29
+  );
+  ensureUV2(wallArcC);
+  group.add(new THREE.Mesh(wallArcC, stoneMat).translateY(5.6));
+
+  const wallArcD = new THREE.CylinderGeometry(
+    16.0,
+    16.0,
+    11.2,
+    16,
+    8,
+    true,
+    0.145,
+    Math.PI / 2 - 0.29
+  );
+  ensureUV2(wallArcD);
+  group.add(new THREE.Mesh(wallArcD, stoneMat).translateY(5.6));
 
   const sealUpperDoorway = (thetaCenter: number, soffitPos: [number, number, number], soffitSize: [number, number, number]) => {
     const upperPatchGeo = new THREE.CylinderGeometry(
@@ -1390,9 +1422,11 @@ export function buildGrandRotunda(
     group.add(soffit);
   };
 
-  // Seal both North (Art Gallery) & East (Sculpture Wing) openings on the second floor (y = 4.55..11.2)
+  // Seal all four second-floor gallery openings (y = 4.55..11.2)
   sealUpperDoorway(Math.PI, [0, 4.74, -14.8], [5.1, 0.42, 3.2]);
   sealUpperDoorway(Math.PI / 2, [14.8, 4.74, 0], [3.2, 0.42, 5.1]);
+  sealUpperDoorway(Math.PI * 1.5, [-14.8, 4.74, 0], [3.2, 0.42, 5.1]);
+  sealUpperDoorway(0, [0, 4.74, 14.8], [5.1, 0.42, 3.2]);
 
   // Upper mezzanine gallery floor at y = 4.92
   const mezY = 4.92;
@@ -1522,8 +1556,8 @@ export function buildGrandRotunda(
 
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    // Skip straight North column (i === 9) for Art Gallery & straight East column (i === 0) for Sculpture Wing
-    if (i === 9 || i === 0) continue;
+    // Skip straight North (9), East (0), West (6), & South (3) columns for the four gallery archways
+    if (i === 9 || i === 0 || i === 6 || i === 3) continue;
     const col = createClassicalColumn(11.1, 0.42, stoneMat, brassMat);
     col.position.set(Math.cos(a) * 11.4, 0, Math.sin(a) * 11.4);
     group.add(col);
@@ -1641,6 +1675,21 @@ export function buildGrandRotunda(
   disposables.push(...sculptureGallery.disposables);
   updaters.push(sculptureGallery.update);
   const sculptureColliders = sculptureGallery.colliders;
+
+  // Seamless slate-teal West corridor & FOSSIL GALLERY by RONAK (-X)
+  const fossilGallery = buildFossilGalleryExtension(maxAniso, isSoftwareGl);
+  group.add(fossilGallery.group);
+  interactables.push(...fossilGallery.interactables);
+  disposables.push(...fossilGallery.disposables);
+  const fossilColliders = fossilGallery.colliders;
+
+  // Seamless cosmic midnight South corridor & SPACE & COSMOS GALLERY by RONAK (+Z behind spawn)
+  const spaceGallery = buildSpaceGalleryExtension(maxAniso, isSoftwareGl);
+  group.add(spaceGallery.group);
+  interactables.push(...spaceGallery.interactables);
+  disposables.push(...spaceGallery.disposables);
+  updaters.push(spaceGallery.update);
+  const spaceColliders = spaceGallery.colliders;
 
   group.add(createChandelier(3.4, 6.2, brassMat).translateY(10.6));
   const clock = createGrandfatherClock(teakMat, brassMat);
@@ -1847,6 +1896,78 @@ export function buildGrandRotunda(
       return { x: gx, z: gz, targetY: 0, zone: 'sculpture_hall' };
     }
 
+    if (zone === 'fossil_corridor') {
+      const cx = nextX;
+      const cz = THREE.MathUtils.clamp(nextZ, -1.62, 1.62);
+      if (cx > -12.85) {
+        return { x: cx, z: cz, targetY: 0, zone: 'ground' };
+      }
+      if (cx <= -23.58) {
+        return { x: cx, z: cz, targetY: 0, zone: 'fossil_hall' };
+      }
+      return { x: cx, z: cz, targetY: 0, zone: 'fossil_corridor' };
+    }
+
+    if (zone === 'fossil_hall') {
+      // Return into West corridor seamlessly straight through the East doorway opening (before x clamp!)
+      if (nextX > -23.58 && Math.abs(nextZ) <= 1.62) {
+        return {
+          x: nextX,
+          z: THREE.MathUtils.clamp(nextZ, -1.62, 1.62),
+          targetY: 0,
+          zone: 'fossil_corridor',
+        };
+      }
+      const hitFossil = (px: number, pz: number) =>
+        fossilColliders.some(
+          (b) => px > b.minX - pad && px < b.maxX + pad && pz > b.minZ - pad && pz < b.maxZ + pad
+        );
+      let gx = prevX;
+      let gz = prevZ;
+      if (!hitFossil(nextX, prevZ)) gx = nextX;
+      if (!hitFossil(gx, nextZ)) gz = nextZ;
+      gz = THREE.MathUtils.clamp(gz, -13.15, 13.15);
+      const eastLimit = Math.abs(gz) <= 1.62 ? -22.8 : -23.58;
+      gx = THREE.MathUtils.clamp(gx, -49.0, eastLimit);
+      return { x: gx, z: gz, targetY: 0, zone: 'fossil_hall' };
+    }
+
+    if (zone === 'space_corridor') {
+      const cx = THREE.MathUtils.clamp(nextX, -1.62, 1.62);
+      const cz = nextZ;
+      if (cz < 12.85) {
+        return { x: cx, z: cz, targetY: 0, zone: 'ground' };
+      }
+      if (cz >= 23.58) {
+        return { x: cx, z: cz, targetY: 0, zone: 'space_hall' };
+      }
+      return { x: cx, z: cz, targetY: 0, zone: 'space_corridor' };
+    }
+
+    if (zone === 'space_hall') {
+      // Return into South corridor seamlessly straight through the North doorway opening (before z clamp!)
+      if (nextZ < 23.58 && Math.abs(nextX) <= 1.62) {
+        return {
+          x: THREE.MathUtils.clamp(nextX, -1.62, 1.62),
+          z: nextZ,
+          targetY: 0,
+          zone: 'space_corridor',
+        };
+      }
+      const hitSpace = (px: number, pz: number) =>
+        spaceColliders.some(
+          (b) => px > b.minX - pad && px < b.maxX + pad && pz > b.minZ - pad && pz < b.maxZ + pad
+        );
+      let gx = prevX;
+      let gz = prevZ;
+      if (!hitSpace(nextX, prevZ)) gx = nextX;
+      if (!hitSpace(gx, nextZ)) gz = nextZ;
+      gx = THREE.MathUtils.clamp(gx, -13.15, 13.15);
+      const northLimit = Math.abs(gx) <= 1.62 ? 22.8 : 23.58;
+      gz = THREE.MathUtils.clamp(gz, northLimit, 49.9);
+      return { x: gx, z: gz, targetY: 0, zone: 'space_hall' };
+    }
+
     // zone === 'ground' — allow entering stairs ONLY from the open front entrance line!
     for (const [zName, lx] of [
       ['left_stair', -6.15],
@@ -1882,6 +2003,26 @@ export function buildGrandRotunda(
       };
     }
 
+    // Allow walking straight west through the archway into the Fossil Gallery corridor
+    if (prevX >= -13.0 && nextX < -13.0 && Math.abs(nextZ) <= 1.65) {
+      return {
+        x: nextX,
+        z: THREE.MathUtils.clamp(nextZ, -1.62, 1.62),
+        targetY: 0,
+        zone: 'fossil_corridor',
+      };
+    }
+
+    // Allow walking straight south (behind spawn) through the archway into the Space & Cosmos corridor
+    if (prevZ <= 13.0 && nextZ > 13.0 && Math.abs(nextX) <= 1.65) {
+      return {
+        x: THREE.MathUtils.clamp(nextX, -1.62, 1.62),
+        z: nextZ,
+        targetY: 0,
+        zone: 'space_corridor',
+      };
+    }
+
     let rx = prevX;
     let rz = prevZ;
     if (!isBlockedOnGround(nextX, prevZ, pad)) rx = nextX;
@@ -1890,7 +2031,9 @@ export function buildGrandRotunda(
     if (dist > outerRadius) {
       const inNorthMouth = rz < -12.2 && Math.abs(rx) <= 1.65;
       const inEastMouth = rx > 12.2 && Math.abs(rz) <= 1.65;
-      if (!inNorthMouth && !inEastMouth) {
+      const inWestMouth = rx < -12.2 && Math.abs(rz) <= 1.65;
+      const inSouthMouth = rz > 12.2 && Math.abs(rx) <= 1.65;
+      if (!inNorthMouth && !inEastMouth && !inWestMouth && !inSouthMouth) {
         const s = outerRadius / dist;
         rx *= s;
         rz *= s;

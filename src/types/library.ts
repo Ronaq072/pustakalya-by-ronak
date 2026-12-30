@@ -103,7 +103,7 @@ export interface WingDefinition {
 }
 
 export interface HoverTarget {
-  type: 'book' | 'shelf' | 'lectern' | 'portal' | 'artwork' | 'sculpture';
+  type: 'book' | 'shelf' | 'lectern' | 'portal' | 'artwork' | 'sculpture' | 'fossil' | 'space';
   title: string;
   subtitle: string;
   author?: string;
@@ -112,6 +112,8 @@ export interface HoverTarget {
   bookId?: number;
   artworkId?: string;
   sculptureId?: string;
+  fossilId?: string;
+  spaceId?: string;
   language?: 'en' | 'hi';
   wikisourcePage?: string;
   targetWing?: WingId;

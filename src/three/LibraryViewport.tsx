@@ -164,7 +164,7 @@ export function LibraryViewport({
       62,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.1,
-      150
+      185
     );
 
     const wingCache = new Map<WingId, BuiltWing>();
@@ -197,7 +197,7 @@ export function LibraryViewport({
     // Books ONLY respond when standing close (~within 3 feet horizontally of the shelf)
     const propRaycaster = new THREE.Raycaster();
     propRaycaster.layers.set(1);
-    propRaycaster.far = 5.5;
+    propRaycaster.far = 10.5;
 
     const bookRaycaster = new THREE.Raycaster();
     bookRaycaster.layers.set(2);
@@ -287,6 +287,12 @@ export function LibraryViewport({
         }
         if (t.type === 'sculpture') {
           return h.distance <= 4.6;
+        }
+        if (t.type === 'fossil') {
+          return h.distance <= 6.8;
+        }
+        if (t.type === 'space') {
+          return h.distance <= 10.0;
         }
         return h.distance <= 5.2;
       });
@@ -556,7 +562,16 @@ export function LibraryViewport({
               jumpOffset = 0;
               if (jumpVel < -2.0) {
                 const landSurface =
-                  currentZone === 'corridor' || currentZone === 'gallery' ? 'wood' : 'marble';
+                  currentZone === 'corridor' || currentZone === 'gallery'
+                    ? 'wood'
+                    : currentZone === 'sculpture_corridor' ||
+                        currentZone === 'sculpture_hall' ||
+                        currentZone === 'fossil_corridor' ||
+                        currentZone === 'fossil_hall' ||
+                        currentZone === 'space_corridor' ||
+                        currentZone === 'space_hall'
+                      ? 'stone'
+                      : 'marble';
                 audioRef.current.playFootstep(landSurface);
               }
               jumpVel = 0;
@@ -578,7 +593,12 @@ export function LibraryViewport({
                 currentZone === 'corridor' ||
                 currentZone === 'gallery'
                   ? 'wood'
-                  : currentZone === 'sculpture_corridor' || currentZone === 'sculpture_hall'
+                  : currentZone === 'sculpture_corridor' ||
+                      currentZone === 'sculpture_hall' ||
+                      currentZone === 'fossil_corridor' ||
+                      currentZone === 'fossil_hall' ||
+                      currentZone === 'space_corridor' ||
+                      currentZone === 'space_hall'
                     ? 'stone'
                     : onCarpet
                       ? 'carpet'

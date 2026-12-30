@@ -39,6 +39,7 @@ export default defineConfig(() => {
         'three',
         'three/examples/jsm/environments/RoomEnvironment.js',
         'three/examples/jsm/objects/Reflector.js',
+        'three/examples/jsm/loaders/GLTFLoader.js',
       ],
     },
     resolve: {

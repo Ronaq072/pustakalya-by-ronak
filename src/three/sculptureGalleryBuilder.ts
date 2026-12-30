@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SCULPTURES_CATALOG, type SculptureRecord } from '../data/sculptures.ts';
 import type { HoverTarget } from '../types/library.ts';
 import { ensureUV2 } from './proceduralTextures.ts';
-import { buildSculptureModel, createSculptureMaterials } from './sculptureModels.ts';
+import { loadNormalizedGlb } from './realSculptureLoader.ts';
 import type { ColliderBox } from './wingBuilders.ts';
 
 function createBasaltFloorTexture(anisotropy: number): THREE.CanvasTexture {
@@ -51,6 +51,88 @@ function createBasaltFloorTexture(anisotropy: number): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(6, 6);
+  tex.anisotropy = Math.min(8, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createVintageDamaskTexture(anisotropy: number): THREE.CanvasTexture {
+  const s = 512;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+
+  // Rich warm antique heritage oxblood/terracotta plaster backdrop
+  const grad = ctx.createLinearGradient(0, 0, 0, s);
+  grad.addColorStop(0, '#4f281f');
+  grad.addColorStop(0.5, '#5d3024');
+  grad.addColorStop(1, '#48231a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+
+  // Subtle vertical heritage stripe weave
+  for (let x = 0; x < s; x += 32) {
+    ctx.fillStyle = x % 64 === 0 ? 'rgba(22, 9, 6, 0.14)' : 'rgba(215, 174, 108, 0.045)';
+    ctx.fillRect(x, 0, 14, s);
+  }
+
+  // Embossed vintage gold-ochre diamond medallion damask pattern
+  const drawMedallion = (cx: number, cy: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(218, 178, 104, 0.17)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -48);
+    ctx.quadraticCurveTo(32, -16, 40, 0);
+    ctx.quadraticCurveTo(32, 16, 0, 48);
+    ctx.quadraticCurveTo(-32, 16, -40, 0);
+    ctx.quadraticCurveTo(-32, -16, 0, -48);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(224, 182, 104, 0.11)';
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(18, 0);
+    ctx.lineTo(0, 24);
+    ctx.lineTo(-18, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(224, 182, 104, 0.13)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  for (let y = 64; y < s; y += 128) {
+    for (let x = 64; x < s; x += 128) {
+      drawMedallion(x, y);
+      drawMedallion((x + 64) % s, (y + 64) % s);
+    }
+  }
+
+  // Subtle vintage paper/plaster aging grain
+  let seed = 4219;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 3800; i++) {
+    const gx = rand() * s;
+    const gy = rand() * s;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,220,175,0.03)' : 'rgba(15,6,4,0.055)';
+    ctx.fillRect(gx, gy, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 1.5);
   tex.anisotropy = Math.min(8, anisotropy);
   tex.needsUpdate = true;
   return tex;
@@ -107,33 +189,67 @@ function createHeritageSignTexture(
 }
 
 function createPlaqueTexture(s: SculptureRecord, anisotropy: number): THREE.CanvasTexture {
-  const w = 512;
-  const h = 160;
+  const w = 1024;
+  const h = 360;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#1f1612';
+  // Rich museum brushed-bronze / espresso enamel plate gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#2a1a13');
+  bg.addColorStop(0.45, '#1d120d');
+  bg.addColorStop(1, '#140b08');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = '#d9ac5e';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(10, 10, w - 20, h - 20);
+
+  // Outer & inner hairline brass engraving borders
+  ctx.strokeStyle = '#e0b462';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(18, 18, w - 36, h - 36);
+  ctx.strokeStyle = 'rgba(224, 180, 98, 0.42)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(34, 34, w - 68, h - 68);
+
+  // Four subtle corner brass rivets
+  ctx.fillStyle = '#e5bc6e';
+  for (const [rx, ry] of [
+    [54, 54],
+    [w - 54, 54],
+    [54, h - 54],
+    [w - 54, h - 54],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  ctx.fillStyle = '#e0b362';
-  ctx.font = '600 22px "Inter", Georgia, serif';
-  ctx.fillText(`${s.number}  ·  ${s.year.toUpperCase()}`, w / 2, 46);
+  // Exhibit number + period
+  ctx.fillStyle = '#e5b966';
+  ctx.font = '600 30px "Inter", Georgia, serif';
+  ctx.fillText(`EXHIBIT ${s.number}  ·  ${s.year.toUpperCase()}`, w / 2, 92, w - 150);
 
-  ctx.fillStyle = '#fbf0dc';
-  ctx.font = '700 32px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText(s.title, w / 2, 92);
+  // Subtle ornamental rule
+  ctx.strokeStyle = 'rgba(229, 185, 102, 0.48)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 190, 128);
+  ctx.lineTo(w / 2 + 190, 128);
+  ctx.stroke();
 
-  ctx.fillStyle = '#cfc0a9';
-  ctx.font = '400 18px "Source Serif 4", Georgia, serif';
-  ctx.fillText(s.civilization, w / 2, 128);
+  // Main title (auto-fits width so long titles never clip)
+  ctx.fillStyle = '#fdf4e2';
+  ctx.font = '700 66px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(s.title, w / 2, 198, w - 130);
+
+  // Civilization / origin subtitle
+  ctx.fillStyle = '#d7c5a8';
+  ctx.font = 'italic 34px "Source Serif 4", Georgia, serif';
+  ctx.fillText(s.civilization, w / 2, 278, w - 140);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -247,11 +363,9 @@ export function buildSculptureGalleryExtension(
   const disposables: { dispose: () => void }[] = [];
   const turntables: Array<{ pivot: THREE.Group; speed: number; phase: number }> = [];
 
-  const { mats, disposables: matDisposables } = createSculptureMaterials(maxAniso);
-  disposables.push(...matDisposables);
-
   const floorTex = createBasaltFloorTexture(maxAniso);
-  disposables.push(floorTex);
+  const vintageWallTex = createVintageDamaskTexture(maxAniso);
+  disposables.push(floorTex, vintageWallTex);
 
   const basaltMat = new THREE.MeshPhysicalMaterial({
     map: floorTex,
@@ -262,10 +376,11 @@ export function buildSculptureGalleryExtension(
     envMapIntensity: 0.22,
   });
   const wallSandstoneMat = new THREE.MeshStandardMaterial({
-    color: 0xd8bf9c,
-    roughness: 0.94,
-    metalness: 0.0,
-    envMapIntensity: 0.16,
+    map: vintageWallTex,
+    color: 0xffffff,
+    roughness: 0.9,
+    metalness: 0.06,
+    envMapIntensity: 0.22,
     side: THREE.DoubleSide,
   });
   const terracottaWallMat = new THREE.MeshStandardMaterial({
@@ -278,8 +393,19 @@ export function buildSculptureGalleryExtension(
     roughness: 0.8,
     metalness: 0.06,
   });
-  const brassMat = mats.brassAccent;
-  disposables.push(basaltMat, wallSandstoneMat, terracottaWallMat, darkTrimMat);
+  const brassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xdfae57,
+    metalness: 0.92,
+    roughness: 0.24,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.22,
+  });
+  const platterMat = new THREE.MeshStandardMaterial({
+    color: 0x36312e,
+    roughness: 0.48,
+    metalness: 0.08,
+  });
+  disposables.push(basaltMat, wallSandstoneMat, terracottaWallMat, darkTrimMat, brassMat, platterMat);
 
   // ---------------------------------------------------------------------------
   // 1. EAST CORRIDOR (x: 13.1 → 22.8, z: -2.2 → +2.2, h: 4.55)
@@ -400,24 +526,88 @@ export function buildSculptureGalleryExtension(
   centerRing.position.set(hallMidX, 0.022, 0);
   group.add(centerRing);
 
+  const sconceGlobeMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
+  disposables.push(sconceGlobeMat);
+
   const makeHeritageWall = (width: number, x: number, z: number, rotY: number) => {
     const wg = new THREE.Group();
-    const plaster = new THREE.Mesh(new THREE.PlaneGeometry(width, hallH), wallSandstoneMat);
-    plaster.position.y = hallH / 2;
-    plaster.receiveShadow = true;
-    wg.add(plaster);
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(width, hallH), wallSandstoneMat);
+    wall.position.y = hallH / 2;
+    wall.receiveShadow = true;
+    wg.add(wall);
 
-    const dado = new THREE.Mesh(new THREE.BoxGeometry(width, 1.05, 0.08), terracottaWallMat);
-    dado.position.set(0, 0.525, 0.04);
+    // Rich dark antique wood wainscoting dado
+    const dado = new THREE.Mesh(new THREE.BoxGeometry(width, 1.18, 0.08), darkTrimMat);
+    dado.position.set(0, 0.59, 0.04);
     wg.add(dado);
 
-    const brassRail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.05, 0.1), brassMat);
-    brassRail.position.set(0, 1.06, 0.045);
+    const baseboard = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, 0.11), terracottaWallMat);
+    baseboard.position.set(0, 0.09, 0.055);
+    wg.add(baseboard);
+
+    const brassRail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.055, 0.12), brassMat);
+    brassRail.position.set(0, 1.2, 0.055);
     wg.add(brassRail);
 
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(width, 0.24, 0.14), darkTrimMat);
-    crown.position.set(0, hallH - 0.12, 0.06);
+    // Upper picture rail + ornate crown cornice
+    const upperRail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.045, 0.1), brassMat);
+    upperRail.position.set(0, hallH - 0.85, 0.045);
+    wg.add(upperRail);
+
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(width, 0.3, 0.16), darkTrimMat);
+    crown.position.set(0, hallH - 0.15, 0.07);
     wg.add(crown);
+
+    // Repeating vintage recessed molding bays + antique brass pilasters + warm sconces
+    const bayCount = Math.max(2, Math.round(width / 4.8));
+    const bayW = width / bayCount;
+    for (let i = 0; i <= bayCount; i++) {
+      const px = -width / 2 + i * bayW;
+      if (i > 0 && i < bayCount) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.24, hallH - 1.38, 0.1), darkTrimMat);
+        pil.position.set(px, 1.2 + (hallH - 1.38) / 2, 0.05);
+        wg.add(pil);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.14), brassMat);
+        cap.position.set(px, hallH - 0.9, 0.065);
+        wg.add(cap);
+
+        // Antique brass wall sconce with glowing amber glass shade
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.04), brassMat);
+        plate.position.set(px, 3.05, 0.12);
+        wg.add(plate);
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), sconceGlobeMat);
+        globe.position.set(px, 3.22, 0.2);
+        wg.add(globe);
+      }
+
+      if (i < bayCount) {
+        const mx = px + bayW / 2;
+        const innerW = Math.max(1.2, bayW - 1.0);
+        // Lower wainscot inset panel frame
+        const lowFrame = new THREE.Mesh(new THREE.BoxGeometry(innerW, 0.68, 0.03), brassMat);
+        lowFrame.position.set(mx, 0.62, 0.088);
+        wg.add(lowFrame);
+        const lowInner = new THREE.Mesh(new THREE.BoxGeometry(innerW - 0.08, 0.6, 0.036), terracottaWallMat);
+        lowInner.position.set(mx, 0.62, 0.09);
+        wg.add(lowInner);
+
+        // Upper vintage brass picture-frame molding border on the damask wall
+        const moldH = hallH - 2.75;
+        const moldY = 1.2 + 0.36 + moldH / 2;
+        const topM = new THREE.Mesh(new THREE.BoxGeometry(innerW, 0.045, 0.03), brassMat);
+        topM.position.set(mx, moldY + moldH / 2, 0.03);
+        wg.add(topM);
+        const botM = topM.clone();
+        botM.position.y = moldY - moldH / 2;
+        wg.add(botM);
+        const leftM = new THREE.Mesh(new THREE.BoxGeometry(0.045, moldH, 0.03), brassMat);
+        leftM.position.set(mx - innerW / 2, moldY, 0.03);
+        wg.add(leftM);
+        const rightM = leftM.clone();
+        rightM.position.x = mx + innerW / 2;
+        wg.add(rightM);
+      }
+    }
 
     wg.position.set(x, 0, z);
     wg.rotation.y = rotY;
@@ -586,17 +776,14 @@ export function buildSculptureGalleryExtension(
     pedG.add(ring);
 
     // Subtle brass uplight trim disk
-    const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.03, 24), mats.graniteDark);
+    const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.03, 24), platterMat);
     platter.position.y = pTopY + 0.095;
     pedG.add(platter);
 
-    // Rotating pivot group holding the composite 3D sculpture
+    // Rotating pivot group holding the REAL CC0 Blender/photoscanned .glb sculpture
     const pivot = new THREE.Group();
     pivot.position.y = pTopY + 0.11;
     pivot.rotation.y = s.facingY;
-    const model = buildSculptureModel(s.id, mats, disposables, maxAniso);
-    model.scale.setScalar(s.scale);
-    pivot.add(model);
     pedG.add(pivot);
     turntables.push({
       pivot,
@@ -604,29 +791,90 @@ export function buildSculptureGalleryExtension(
       phase: s.facingY,
     });
 
-    // Front brass museum plaque tilted softly toward visitor
+    // Staggered async load of the real binary GLB so initial page boot never hits 429 bursts
+    let cancelled = false;
+    const loadTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      loadNormalizedGlb(s.modelUrl, s.targetHeight, maxAniso, !isSoftwareGl)
+        .then((realModel) => {
+          if (cancelled) return;
+          pivot.add(realModel);
+        })
+        .catch(() => {
+          // keep clean empty turntable on offline/error
+        });
+    }, 650 + idx * 320);
+    disposables.push({
+      dispose: () => {
+        cancelled = true;
+        window.clearTimeout(loadTimer);
+      },
+    });
+
+    // Properly oriented, brass-framed museum nameplate anchored solidly onto the pedestal facing the walkway
     const pTex = createPlaqueTexture(s, maxAniso);
-    disposables.push(pTex);
-    const plaque = new THREE.Mesh(
-      new THREE.BoxGeometry(0.74, 0.24, 0.03),
-      new THREE.MeshStandardMaterial({
-        map: pTex,
-        roughness: 0.5,
-        metalness: 0.22,
-        emissive: new THREE.Color(0x3a2010),
-        emissiveMap: pTex,
-        emissiveIntensity: 0.22,
-      })
-    );
-    const faceAngle = s.facingY;
-    plaque.position.set(
-      Math.sin(faceAngle) * 0.85,
-      Math.min(0.92, pTopY - 0.12),
-      Math.cos(faceAngle) * 0.85
-    );
-    plaque.rotation.y = faceAngle;
-    plaque.rotation.x = -0.35;
-    pedG.add(plaque);
+    const pFaceMat = new THREE.MeshStandardMaterial({
+      map: pTex,
+      roughness: 0.42,
+      metalness: 0.16,
+      emissive: new THREE.Color(0x4a2a14),
+      emissiveMap: pTex,
+      emissiveIntensity: 0.34,
+    });
+    disposables.push(pTex, pFaceMat);
+
+    // Aim every plaque cleanly toward the central aisle / visitor approach (never twisted or backwards!)
+    let plaqueYaw = 0;
+    if (sx > 41.5 && Math.abs(sz) < 2.0) {
+      plaqueYaw = -Math.PI / 2; // Centerpiece Marble Bust faces West toward entrance
+    } else if (sx > 41.5) {
+      plaqueYaw = Math.atan2(hallMidX - sx, 0 - sz); // East corner urns face inward toward center
+    } else {
+      plaqueYaw = sz < 0 ? 0 : Math.PI; // North row faces South, South row faces North into main aisle
+    }
+
+    const plaqueW = 0.82;
+    const plaqueH = 0.288;
+    const plaqueY = Math.min(0.86, pTopY - 0.18);
+    const mountZ = 0.90;
+
+    // Separate yaw pivot so tilting X never twists the nameplate sideways
+    const plaquePivot = new THREE.Group();
+    plaquePivot.rotation.y = plaqueYaw;
+
+    // Twin solid brass cantilevered mounting arms anchored deep inside the cylinder body
+    for (const bx of [-0.24, 0.24]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.042, 0.24), brassMat);
+      arm.position.set(bx, plaqueY - 0.02, mountZ - 0.11);
+      plaquePivot.add(arm);
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.026), brassMat);
+      collar.position.set(bx, plaqueY - 0.02, 0.78);
+      plaquePivot.add(collar);
+    }
+
+    // Tilted brass frame + dark backing plate + dedicated front-only engraved face plane
+    const panelGroup = new THREE.Group();
+    panelGroup.position.set(0, plaqueY, mountZ);
+    panelGroup.rotation.x = -0.38;
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(plaqueW + 0.052, plaqueH + 0.048, 0.028), brassMat);
+    panelGroup.add(frame);
+
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(plaqueW + 0.014, plaqueH + 0.012, 0.032), darkTrimMat);
+    backing.position.z = 0.002;
+    panelGroup.add(backing);
+
+    const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(plaqueW, plaqueH), pFaceMat);
+    facePlane.position.z = 0.0195;
+    panelGroup.add(facePlane);
+
+    // Subtle brass cap rail / picture-light hood along top edge of plaque
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(plaqueW * 0.56, 0.022, 0.052), brassMat);
+    hood.position.set(0, plaqueH / 2 + 0.028, 0.024);
+    panelGroup.add(hood);
+
+    plaquePivot.add(panelGroup);
+    pedG.add(plaquePivot);
 
     // Generous invisible raycast cylinder on layer 1 so aiming anywhere on the pedestal or statue opens history on E / click
     const hitMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.96, pTopY + 1.9, 12), hitMat);

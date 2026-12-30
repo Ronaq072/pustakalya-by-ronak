@@ -1,0 +1,6 @@
+{
+  "name": "Athenaeum",
+  "description": "Walk through three interactive 3D library wings with spatial audio, realistic PBR graphics, and direct full-text access to thousands of public-domain books.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
